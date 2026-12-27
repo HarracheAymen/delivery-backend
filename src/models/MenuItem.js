@@ -14,30 +14,27 @@ const menuItemSchema = new mongoose.Schema(
     },
     description: {
       type: String,
+      default: '',
       trim: true,
     },
     price: {
       type: Number,
-      required: true, // Prix en DZD
+      required: true,
+      min: 0,
     },
     category: {
       type: String,
-      required: true, // ex: "Plats", "Sandwichs", "Boissons"
+      default: 'Plat',
+      trim: true,
     },
-    imageUrl: {
-      type: String,
-      default: '',
+    prepTimeMinutes: {
+      type: Number,
+      default: 15,
     },
     isAvailable: {
       type: Boolean,
-      default: true, // Pour activer ou désactiver si le stock est épuisé
+      default: true,
     },
-    options: [
-      {
-        name: { type: String }, // ex: "Sauce Algérienne", "Fromage supplémentaire"
-        extraPrice: { type: Number, default: 0 },
-      },
-    ],
   },
   { timestamps: true }
 );

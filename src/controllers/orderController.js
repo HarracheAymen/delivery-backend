@@ -1,5 +1,6 @@
 const Order = require('../models/Order');
 
+
 // 1. Créer une nouvelle commande (Client)
 const createOrder = async (req, res) => {
   try {
@@ -104,9 +105,10 @@ const updateOrderStatus = async (req, res) => {
     }
 
     order.status = status;
-    if (status === 'DELIVERED') {
-      order.payment.isPaid = true; // Validé à la livraison (Cash on Delivery)
-    }
+   if (status === 'DELIVERED') {
+  if (!order.payment) order.payment = {};
+  order.payment.isPaid = true;
+}
 
     await order.save();
 
@@ -122,8 +124,41 @@ const updateOrderStatus = async (req, res) => {
     res.status(500).json({ success: false, message: error.message });
   }
 };
+// 0a. Lister toutes les commandes
+const getOrders = async (req, res) => {
+  try {
+    const orders = await Order.find()
+      .populate('restaurant', 'name addressDetails prepTimeAverage')
+      .populate('customer', 'fullName phone')
+      .populate('driver', 'fullName phone')
+      .sort({ createdAt: -1 });
 
+    res.json({ success: true, orders });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// 0b. Récupérer une commande par ID
+const getOrderById = async (req, res) => {
+  try {
+    const order = await Order.findById(req.params.id)
+      .populate('restaurant', 'name addressDetails prepTimeAverage')
+      .populate('customer', 'fullName phone')
+      .populate('driver', 'fullName phone');
+
+    if (!order) {
+      return res.status(404).json({ success: false, message: 'Commande introuvable' });
+    }
+
+    res.json({ success: true, order });
+  } catch (error) {
+    res.status(400).json({ success: false, message: error.message });
+  }
+};
 module.exports = {
+  getOrders,
+  getOrderById,
   createOrder,
   acceptOrderByDriver,
   updateOrderStatus,
