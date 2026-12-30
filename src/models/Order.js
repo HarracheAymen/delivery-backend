@@ -36,6 +36,12 @@ const orderSchema = new mongoose.Schema(
       default: null, // Null au départ, renseigné dès qu'un livreur accepte
     },
 
+    orderMode: {
+      type: String,
+      enum: ['app_partner', 'courier_direct'],
+      default: 'courier_direct',
+    },
+
     items: [orderItemSchema],
 
     // Cycle des statuts selon notre workflow
@@ -62,9 +68,10 @@ const orderSchema = new mongoose.Schema(
     },
 
     pricing: {
-      subtotal: { type: Number, required: true },    // Total des plats
-      deliveryFee: { type: Number, required: true }, // Frais de livraison
-      totalAmount: { type: Number, required: true }, // Total à payer
+      subtotal: { type: Number, required: true },    // Total des plats (prix réel)
+      serviceFee: { type: Number, default: 0 },      // 10% plafonné à 250 DZD
+      deliveryFee: { type: Number, required: true }, // Frais de livraison (ex: 200 DZD)
+      totalAmount: { type: Number, required: true }, // Total à payer (COD)
     },
 
     payment: {
@@ -77,6 +84,11 @@ const orderSchema = new mongoose.Schema(
         type: Boolean,
         default: false,
       },
+    },
+
+    cancellation: {
+      reason: { type: String, default: '' },
+      isNoShow: { type: Boolean, default: false },
     },
 
     notes: {

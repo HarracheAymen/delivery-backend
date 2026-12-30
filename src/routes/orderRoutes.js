@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { protect, authorize } = require('../middleware/authMiddleware');
 const {
   getOrders,
   getOrderById,
@@ -8,10 +9,17 @@ const {
   updateOrderStatus,
 } = require('../controllers/orderController');
 
+// Toutes les routes /api/orders nécessitent un JWT valide
+router.use(protect);
+
 router.get('/', getOrders);
 router.get('/:id', getOrderById);
-router.post('/', createOrder);
-router.patch('/:id/accept', acceptOrderByDriver);
-router.patch('/:id/status', updateOrderStatus);
+router.post('/', authorize('customer', 'admin'), createOrder);
+router.patch('/:id/accept', authorize('courier', 'driver', 'admin'), acceptOrderByDriver);
+router.patch(
+  '/:id/status',
+  authorize('restaurant_owner', 'courier', 'driver', 'customer', 'admin'),
+  updateOrderStatus
+);
 
 module.exports = router;

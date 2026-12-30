@@ -11,13 +11,16 @@ const generateToken = (userId, role) => {
 // 1. REGISTER: POST /api/auth/register
 const register = async (req, res) => {
   try {
-    const { fullName, phone, password, role } = req.body;
+  const { fullName, phone, password, role } = req.body;
+    const allowedSignupRoles = ['customer', 'restaurant_owner', 'courier', 'driver'];
+    const selectedRole = role || 'customer';
 
-    const existingUser = await User.findOne({ phone });
-    if (existingUser) {
-      return res.status(400).json({ success: false, message: 'Ce numéro de téléphone est déjà utilisé.' });
+    if (!allowedSignupRoles.includes(selectedRole)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Rôle non autorisé lors de l’inscription.',
+      });
     }
-
     const user = await User.create({
       fullName,
       phone,

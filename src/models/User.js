@@ -8,8 +8,16 @@ const userSchema = new mongoose.Schema(
     password: { type: String, required: true },
     role: {
       type: String,
-      enum: ['customer', 'driver', 'restaurant_owner', 'admin'],
+      enum: ['customer', 'restaurant_owner', 'courier', 'driver', 'admin'],
       default: 'customer',
+    },
+    mustChangePassword: {
+      type: Boolean,
+      default: false,
+    },
+    tokenVersion: {
+      type: Number,
+      default: 0,
     },
     driverProfile: {
       vehicleType: { type: String, enum: ['moto', 'car', 'bicycle'], default: 'moto' },

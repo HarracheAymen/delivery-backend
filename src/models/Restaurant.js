@@ -17,9 +17,28 @@ const restaurantSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    image: {
+      type: String,
+      default: '', // URL ou chemin vers photo principale (16:9 / 4:3)
+    },
+    orderMode: {
+      type: String,
+      enum: ['app_partner', 'courier_direct'],
+      default: 'courier_direct',
+    },
+    commissionRate: {
+      type: Number,
+      default: 10, // Pourcentage (ex: 0, 5, 10)
+      min: 0,
+      max: 100,
+    },
     isOpen: {
       type: Boolean,
       default: true,
+    },
+    isApproved: {
+      type: Boolean,
+      default: false, // Validation admin avant affichage public
     },
     prepTimeAverage: {
       type: Number,
