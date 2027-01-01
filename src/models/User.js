@@ -11,11 +11,6 @@ const userSchema = new mongoose.Schema(
       enum: ['customer', 'restaurant_owner', 'courier', 'driver', 'admin'],
       default: 'customer',
     },
-    role: {
-      type: String,
-      enum: ['customer', 'restaurant_owner', 'courier', 'driver', 'admin'],
-      default: 'customer',
-    },
     isApproved: {
       type: Boolean,
       default: function () {
@@ -25,6 +20,14 @@ const userSchema = new mongoose.Schema(
     mustChangePassword: {
       type: Boolean,
       default: false,
+    },
+    failedLoginAttempts: {
+      type: Number,
+      default: 0,
+    },
+    lockUntil: {
+      type: Date,
+      default: null,
     },
     tokenVersion: {
       type: Number,

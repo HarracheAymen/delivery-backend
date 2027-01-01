@@ -7,6 +7,16 @@ const SERVICE_FEE_RATE = 0.1;
 const SERVICE_FEE_CAP = 250;
 const DEFAULT_COORDS = [7.3928, 35.7964]; // Aïn Beïda [longitude, latitude]
 
+const ORDER_POPULATE = [
+  {
+    path: 'restaurant',
+    select: 'name owner phone addressDetails location prepTimeAverage orderMode isOpen',
+    populate: { path: 'owner', select: 'fullName phone' },
+  },
+  { path: 'customer', select: 'fullName phone' },
+  { path: 'driver', select: 'fullName phone' },
+];
+
 const isCourierRole = (role) => role === 'courier' || role === 'driver';
 
 const VALID_TRANSITIONS = {
@@ -48,6 +58,9 @@ const normalizeDeliveryAddress = (raw) => {
       ? raw.trim()
       : String(raw?.landmark || raw?.address || '').trim();
 
+  const label =
+    typeof raw === 'object' && raw?.label ? String(raw.label).trim() : 'Maison';
+
   const coords = raw?.location?.coordinates || raw?.coordinates;
   const lng = Array.isArray(coords) ? Number(coords[0]) : NaN;
   const lat = Array.isArray(coords) ? Number(coords[1]) : NaN;
@@ -64,6 +77,7 @@ const normalizeDeliveryAddress = (raw) => {
     lat <= 90;
 
   return {
+    label,
     landmark,
     isExactGps:
       typeof raw?.isExactGps === 'boolean' ? raw.isExactGps && hasValidCoords : hasValidCoords,
@@ -116,9 +130,7 @@ const getOrders = async (req, res) => {
     }
 
     const orders = await Order.find(filter)
-      .populate('restaurant', 'name owner phone addressDetails location prepTimeAverage orderMode isOpen')
-      .populate('customer', 'fullName phone')
-      .populate('driver', 'fullName phone')
+      .populate(ORDER_POPULATE)
       .sort({ createdAt: -1 });
 
     res.json({ success: true, orders });
@@ -132,19 +144,18 @@ const getOrderById = async (req, res) => {
   try {
     if (!(await ensureApprovedCourier(req, res))) return;
 
-    const order = await Order.findById(req.params.id)
-      .populate('restaurant', 'name owner phone addressDetails location prepTimeAverage orderMode isOpen')
-      .populate('customer', 'fullName phone')
-      .populate('driver', 'fullName phone');
+    const order = await Order.findById(req.params.id).populate(ORDER_POPULATE);
 
     if (!order) {
       return res.status(404).json({ success: false, message: 'Commande introuvable' });
     }
 
-    const uid = req.user.id;
+    const uid = String(req.user.id);
     const isOwnerCustomer = String(order.customer?._id || order.customer) === uid;
     const isAssignedDriver = String(order.driver?._id || order.driver) === uid;
-    const isRestaurantOwner = String(order.restaurant?.owner) === uid;
+    const isRestaurantOwner =
+      String(order.restaurant?.owner?._id || order.restaurant?.owner) === uid;
+
     const canView =
       req.user.role === 'admin' ||
       isOwnerCustomer ||
@@ -223,13 +234,11 @@ const createOrder = async (req, res) => {
         pricing: savedOrder.pricing,
       });
 
-      if (orderMode === 'app_partner') {
-        io.to(`restaurant_${savedOrder.restaurant}`).emit('order:incoming', {
-          orderId: savedOrder._id,
-          items: savedOrder.items,
-          status: 'AWAITING_DRIVER',
-        });
-      }
+      io.to(`restaurant_${savedOrder.restaurant}`).emit('order:incoming', {
+        orderId: savedOrder._id,
+        items: savedOrder.items,
+        status: 'AWAITING_DRIVER',
+      });
     }
 
     res.status(201).json({ success: true, order: savedOrder });
@@ -250,7 +259,7 @@ const acceptOrderByDriver = async (req, res) => {
       { _id: id, status: 'PLACED' },
       { $set: { driver: driverId, status: 'PREPARING' } },
       { new: true }
-    );
+    ).populate(ORDER_POPULATE);
 
     if (!order) {
       const exists = await Order.exists({ _id: id });
@@ -264,15 +273,14 @@ const acceptOrderByDriver = async (req, res) => {
     }
 
     const io = req.app.get('io');
+    const restaurantId = order.restaurant?._id || order.restaurant;
 
     if (io) {
-      if (order.orderMode === 'app_partner') {
-        io.to(`restaurant_${order.restaurant}`).emit('kitchen:start_cooking', {
-          orderId: order._id,
-          driverId,
-          items: order.items,
-        });
-      }
+      io.to(`restaurant_${restaurantId}`).emit('kitchen:start_cooking', {
+        orderId: order._id,
+        driverId,
+        items: order.items,
+      });
 
       io.to(`order_${order._id}`).emit('order:status_updated', {
         orderId: order._id,
@@ -305,29 +313,33 @@ const updateOrderStatus = async (req, res) => {
       });
     }
 
-    const order = await Order.findById(id).populate('restaurant', 'owner orderMode');
+    const order = await Order.findById(id).populate(ORDER_POPULATE);
     if (!order) {
       return res.status(404).json({ success: false, message: 'Commande introuvable' });
     }
 
-    const uid = req.user.id;
-   if (req.user.role === 'restaurant_owner') {
+    const uid = String(req.user.id);
+    if (req.user.role === 'restaurant_owner') {
       const ownerId = order.restaurant?.owner?._id || order.restaurant?.owner;
-      if (String(ownerId) !== String(uid)) {
+      if (String(ownerId) !== uid) {
         return res.status(403).json({
           success: false,
           message: 'Action non autorisée pour ce restaurant.',
         });
       }
     }
-    if (isCourierRole(req.user.role) && String(order.driver) !== uid) {
-      return res.status(403).json({
-        success: false,
-        message: 'Cette course n’est pas assignée à votre compte.',
-      });
+    if (isCourierRole(req.user.role)) {
+      const assignedDriverId = order.driver?._id || order.driver;
+      if (String(assignedDriverId) !== uid) {
+        return res.status(403).json({
+          success: false,
+          message: 'Cette course n’est pas assignée à votre compte.',
+        });
+      }
     }
     if (req.user.role === 'customer') {
-      if (String(order.customer) !== uid || order.status !== 'PLACED') {
+      const customerId = order.customer?._id || order.customer;
+      if (String(customerId) !== uid || order.status !== 'PLACED') {
         return res.status(403).json({
           success: false,
           message: 'Vous pouvez uniquement annuler vos commandes en attente d’un livreur.',
