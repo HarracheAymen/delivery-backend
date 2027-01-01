@@ -29,7 +29,8 @@ connectDB();
 
 // Middlewares
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
 // Injecter `io` à la fois dans `app` et dans `req.io` (AVANT les routes)
 app.set('io', io);

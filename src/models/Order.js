@@ -49,18 +49,20 @@ const orderSchema = new mongoose.Schema(
       type: String,
       enum: [
         'PLACED',        // Créé par le client, diffusé aux livreurs
-        'PREPARING',     // Un livreur a accepté -> La cuisine commence la préparation !
+        'PREPARING',     // Un livreur a accepté -> La cuisine commence la préparation
         'FOOD_READY',    // Le restaurant signale que la commande est prête
         'PICKED_UP',     // Le livreur a récupéré le colis, en route vers le client
         'ARRIVED',       // Le livreur est devant chez le client
         'DELIVERED',     // Livré, paiement encaissé
-        'CANCELLED',     // Annulé (si aucun livreur n'est disponible ou annulation manuelle)
+        'CANCELLED',     // Annulé
       ],
       default: 'PLACED',
     },
 
     deliveryAddress: {
+      label: { type: String, default: 'Maison' },
       landmark: { type: String, required: true }, // ex: "Cité 500 Logements, Bloc B"
+      isExactGps: { type: Boolean, default: false },
       location: {
         type: { type: String, enum: ['Point'], default: 'Point' },
         coordinates: { type: [Number], required: true }, // [longitude, latitude]
@@ -98,5 +100,7 @@ const orderSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+orderSchema.index({ 'deliveryAddress.location': '2dsphere' });
 
 module.exports = mongoose.model('Order', orderSchema);

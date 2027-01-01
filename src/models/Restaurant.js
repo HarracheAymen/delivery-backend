@@ -21,6 +21,19 @@ const restaurantSchema = new mongoose.Schema(
       type: String,
       default: '', // URL ou chemin vers photo principale (16:9 / 4:3)
     },
+    image: {
+      type: String,
+      default: '', // URL ou chemin vers photo principale (16:9 / 4:3)
+    },
+    coverImage: {
+      type: String,
+      default: '',
+    },
+    deliveryFee: {
+      type: Number,
+      default: 200,
+      min: 0,
+    },
     orderMode: {
       type: String,
       enum: ['app_partner', 'courier_direct'],

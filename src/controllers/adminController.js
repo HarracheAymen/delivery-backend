@@ -9,7 +9,7 @@ const getStartOfRange = (range = 'today') => {
   start.setHours(0, 0, 0, 0);
 
   if (range === '7d' || range === '7days') {
-    start.setDate(start.getDate() - 6); // Today + previous 6 days = 7 days
+    start.setDate(start.getDate() - 6);
   }
   return start;
 };
@@ -125,6 +125,46 @@ const updateRestaurantApproval = async (req, res) => {
   }
 };
 
+// GET /api/admin/couriers (returns ALL couriers/drivers: pending first)
+const listAllCouriers = async (req, res) => {
+  try {
+    const couriers = await User.find({ role: { $in: ['courier', 'driver'] } })
+      .select('-password')
+      .sort({ isApproved: 1, createdAt: -1 });
+
+    res.json({ success: true, couriers });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// PATCH /api/admin/couriers/:id
+const updateCourierApproval = async (req, res) => {
+  try {
+    const { isApproved } = req.body;
+    if (typeof isApproved !== 'boolean') {
+      return res.status(400).json({
+        success: false,
+        message: 'isApproved (boolean) est requis.',
+      });
+    }
+
+    const courier = await User.findOneAndUpdate(
+      { _id: req.params.id, role: { $in: ['courier', 'driver'] } },
+      { $set: { isApproved } },
+      { new: true }
+    ).select('-password');
+
+    if (!courier) {
+      return res.status(404).json({ success: false, message: 'Livreur introuvable.' });
+    }
+
+    res.json({ success: true, courier });
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message });
+  }
+};
+
 // POST /api/admin/users/:userId/reset-password
 const resetUserTempPassword = async (req, res) => {
   try {
@@ -135,8 +175,8 @@ const resetUserTempPassword = async (req, res) => {
       return res.status(404).json({ success: false, message: 'User not found.' });
     }
 
-    const tempPassword = crypto.randomBytes(4).toString('hex'); // 8-char temp password
-    user.password = tempPassword; // Hashed automatically by User pre('save')
+    const tempPassword = crypto.randomBytes(4).toString('hex');
+    user.password = tempPassword;
     user.mustChangePassword = true;
     user.tokenVersion = (Number(user.tokenVersion) || 0) + 1;
 
@@ -163,5 +203,7 @@ module.exports = {
   getOrdersOverview,
   listAllRestaurants,
   updateRestaurantApproval,
+  listAllCouriers,
+  updateCourierApproval,
   resetUserTempPassword,
 };

@@ -1,9 +1,11 @@
 const Order = require('../models/Order');
 const Restaurant = require('../models/Restaurant');
+const User = require('../models/User');
 
 const DEFAULT_DELIVERY_FEE = 200;
 const SERVICE_FEE_RATE = 0.1;
 const SERVICE_FEE_CAP = 250;
+const DEFAULT_COORDS = [7.3928, 35.7964]; // Aïn Beïda [longitude, latitude]
 
 const isCourierRole = (role) => role === 'courier' || role === 'driver';
 
@@ -25,6 +27,53 @@ const ROLE_ALLOWED_STATUSES = {
   admin: ['FOOD_READY', 'PICKED_UP', 'ARRIVED', 'DELIVERED', 'CANCELLED'],
 };
 
+const ensureApprovedCourier = async (req, res) => {
+  if (!isCourierRole(req.user.role)) return true;
+
+  const courier = await User.findById(req.user.id).select('isApproved');
+  if (!courier || courier.isApproved !== true) {
+    res.status(403).json({
+      success: false,
+      code: 'COURIER_NOT_APPROVED',
+      message: 'Votre compte livreur est en attente de validation par l’administrateur.',
+    });
+    return false;
+  }
+  return true;
+};
+
+const normalizeDeliveryAddress = (raw) => {
+  const landmark =
+    typeof raw === 'string'
+      ? raw.trim()
+      : String(raw?.landmark || raw?.address || '').trim();
+
+  const coords = raw?.location?.coordinates || raw?.coordinates;
+  const lng = Array.isArray(coords) ? Number(coords[0]) : NaN;
+  const lat = Array.isArray(coords) ? Number(coords[1]) : NaN;
+
+  const hasValidCoords =
+    Array.isArray(coords) &&
+    coords.length === 2 &&
+    Number.isFinite(lng) &&
+    Number.isFinite(lat) &&
+    !(lng === 0 && lat === 0) &&
+    lng >= -180 &&
+    lng <= 180 &&
+    lat >= -90 &&
+    lat <= 90;
+
+  return {
+    landmark,
+    isExactGps:
+      typeof raw?.isExactGps === 'boolean' ? raw.isExactGps && hasValidCoords : hasValidCoords,
+    location: {
+      type: 'Point',
+      coordinates: hasValidCoords ? [lng, lat] : DEFAULT_COORDS,
+    },
+  };
+};
+
 const calculatePricing = (items = [], deliveryFee = DEFAULT_DELIVERY_FEE) => {
   const subtotal = items.reduce((sum, item) => {
     const unitPrice = Number(item.price) || 0;
@@ -37,7 +86,9 @@ const calculatePricing = (items = [], deliveryFee = DEFAULT_DELIVERY_FEE) => {
 
   const rawServiceFee = Math.round(subtotal * SERVICE_FEE_RATE);
   const serviceFee = Math.min(rawServiceFee, SERVICE_FEE_CAP);
-  const safeDeliveryFee = Number.isFinite(Number(deliveryFee)) ? Number(deliveryFee) : DEFAULT_DELIVERY_FEE;
+  const safeDeliveryFee = Number.isFinite(Number(deliveryFee))
+    ? Number(deliveryFee)
+    : DEFAULT_DELIVERY_FEE;
   const totalAmount = subtotal + serviceFee + safeDeliveryFee;
 
   return {
@@ -51,6 +102,8 @@ const calculatePricing = (items = [], deliveryFee = DEFAULT_DELIVERY_FEE) => {
 // 1. Lister les commandes selon le rôle connecté
 const getOrders = async (req, res) => {
   try {
+    if (!(await ensureApprovedCourier(req, res))) return;
+
     let filter = {};
 
     if (req.user.role === 'customer') {
@@ -61,10 +114,9 @@ const getOrders = async (req, res) => {
       const owned = await Restaurant.find({ owner: req.user.id }).select('_id');
       filter = { restaurant: { $in: owned.map((r) => r._id) } };
     }
-    // admin -> filter = {}
 
     const orders = await Order.find(filter)
-      .populate('restaurant', 'name owner addressDetails prepTimeAverage orderMode isOpen')
+      .populate('restaurant', 'name owner phone addressDetails location prepTimeAverage orderMode isOpen')
       .populate('customer', 'fullName phone')
       .populate('driver', 'fullName phone')
       .sort({ createdAt: -1 });
@@ -78,8 +130,10 @@ const getOrders = async (req, res) => {
 // 2. Récupérer une commande par ID (avec vérification d'accès)
 const getOrderById = async (req, res) => {
   try {
+    if (!(await ensureApprovedCourier(req, res))) return;
+
     const order = await Order.findById(req.params.id)
-      .populate('restaurant', 'name owner addressDetails prepTimeAverage orderMode isOpen')
+      .populate('restaurant', 'name owner phone addressDetails location prepTimeAverage orderMode isOpen')
       .populate('customer', 'fullName phone')
       .populate('driver', 'fullName phone');
 
@@ -116,16 +170,30 @@ const createOrder = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Le panier est vide.' });
     }
 
+    const normalizedAddress = normalizeDeliveryAddress(deliveryAddress);
+    if (!normalizedAddress.landmark) {
+      return res.status(400).json({
+        success: false,
+        message: 'Veuillez indiquer votre adresse ou point de repère.',
+      });
+    }
+
     const restaurantDoc = await Restaurant.findById(restaurant);
     if (!restaurantDoc) {
       return res.status(404).json({ success: false, message: 'Restaurant introuvable' });
     }
 
     if (restaurantDoc.isOpen === false) {
-      return res.status(400).json({ success: false, message: 'Ce restaurant est actuellement fermé.' });
+      return res.status(400).json({
+        success: false,
+        message: 'Ce restaurant est actuellement fermé.',
+      });
     }
 
-    const computedPricing = calculatePricing(items, pricing?.deliveryFee);
+    const computedPricing = calculatePricing(
+      items,
+      pricing?.deliveryFee ?? restaurantDoc.deliveryFee
+    );
     const orderMode = restaurantDoc.orderMode || 'courier_direct';
 
     const newOrder = new Order({
@@ -133,13 +201,13 @@ const createOrder = async (req, res) => {
       restaurant: restaurantDoc._id,
       orderMode,
       items,
-      deliveryAddress,
+      deliveryAddress: normalizedAddress,
       pricing: computedPricing,
       payment: {
         method: payment?.method === 'BARIDIMOB' ? 'BARIDIMOB' : 'COD',
         isPaid: false,
       },
-      notes,
+      notes: notes || '',
       status: 'PLACED',
     });
 
@@ -173,6 +241,8 @@ const createOrder = async (req, res) => {
 // 4. Un livreur accepte la commande -> Déclenche la cuisine (atomique)
 const acceptOrderByDriver = async (req, res) => {
   try {
+    if (!(await ensureApprovedCourier(req, res))) return;
+
     const { id } = req.params;
     const driverId = req.user.id;
 
@@ -222,6 +292,8 @@ const acceptOrderByDriver = async (req, res) => {
 // 5. Mettre à jour les étapes suivantes avec contrôle de rôle et de transition
 const updateOrderStatus = async (req, res) => {
   try {
+    if (!(await ensureApprovedCourier(req, res))) return;
+
     const { id } = req.params;
     const { status, cancellationReason, isNoShow } = req.body;
 
@@ -239,13 +311,20 @@ const updateOrderStatus = async (req, res) => {
     }
 
     const uid = req.user.id;
-    if (req.user.role === 'restaurant_owner') {
-      if (order.orderMode !== 'app_partner' || String(order.restaurant?.owner) !== uid) {
-        return res.status(403).json({ success: false, message: 'Action non autorisée pour ce restaurant.' });
+   if (req.user.role === 'restaurant_owner') {
+      const ownerId = order.restaurant?.owner?._id || order.restaurant?.owner;
+      if (String(ownerId) !== String(uid)) {
+        return res.status(403).json({
+          success: false,
+          message: 'Action non autorisée pour ce restaurant.',
+        });
       }
     }
     if (isCourierRole(req.user.role) && String(order.driver) !== uid) {
-      return res.status(403).json({ success: false, message: 'Cette course n’est pas assignée à votre compte.' });
+      return res.status(403).json({
+        success: false,
+        message: 'Cette course n’est pas assignée à votre compte.',
+      });
     }
     if (req.user.role === 'customer') {
       if (String(order.customer) !== uid || order.status !== 'PLACED') {

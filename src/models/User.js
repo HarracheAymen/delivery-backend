@@ -11,6 +11,17 @@ const userSchema = new mongoose.Schema(
       enum: ['customer', 'restaurant_owner', 'courier', 'driver', 'admin'],
       default: 'customer',
     },
+    role: {
+      type: String,
+      enum: ['customer', 'restaurant_owner', 'courier', 'driver', 'admin'],
+      default: 'customer',
+    },
+    isApproved: {
+      type: Boolean,
+      default: function () {
+        return !['courier', 'driver'].includes(this.role);
+      },
+    },
     mustChangePassword: {
       type: Boolean,
       default: false,

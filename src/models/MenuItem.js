@@ -27,6 +27,15 @@ const menuItemSchema = new mongoose.Schema(
       default: 'Plat',
       trim: true,
     },
+    category: {
+      type: String,
+      default: 'Plat',
+      trim: true,
+    },
+    image: {
+      type: String,
+      default: '',
+    },
     prepTimeMinutes: {
       type: Number,
       default: 15,
